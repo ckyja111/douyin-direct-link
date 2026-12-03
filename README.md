@@ -4,7 +4,7 @@
 
 ## 单文件程序
 
-GitHub Releases 提供 Windows x64、macOS ARM64、macOS Intel 和 Linux x64 版本。员工电脑无需安装 Python。
+Gitee Release 优先、GitHub Releases 兜底，提供 Windows x64、macOS ARM64、macOS Intel 和 Linux x64 版本。员工电脑无需安装 Python。
 
 ```bash
 # macOS / Linux

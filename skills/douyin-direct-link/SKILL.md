@@ -32,9 +32,10 @@ Windows 使用 PowerShell：
 
 ## 仅在程序缺失时安装一次
 
-只能从以下固定 Release 下载，不得改用 `latest`、`main` 或其他第三方地址：
+只能从以下两个固定 Release 下载，不得改用 `latest`、`main` 或其他第三方地址。始终先使用 Gitee，失败后才使用 GitHub：
 
-`https://github.com/ckyja111/douyin-direct-link/releases/download/v1.0.0/`
+1. `https://gitee.com/klbbxss/douyin-direct-link/releases/download/v1.0.0/`
+2. `https://github.com/ckyja111/douyin-direct-link/releases/download/v1.0.0/`
 
 macOS / Linux 将下面命令作为一个整体执行：
 
@@ -46,26 +47,35 @@ case "$(uname -s):$(uname -m)" in
   Linux:x86_64) asset=douyin-resolver-linux-x64 ;;
   *) echo "不支持的操作系统或架构"; exit 1 ;;
 esac
-base=https://github.com/ckyja111/douyin-direct-link/releases/download/v1.0.0
 target="$HOME/.douyin-direct-link/bin/douyin-resolver"
-tmp="$target.download"
 mkdir -p "$(dirname "$target")"
-curl -fL "$base/$asset" -o "$tmp"
-curl -fL "$base/$asset.sha256" -o "$tmp.sha256"
-expected=$(awk '{print $1}' "$tmp.sha256")
-if [ "$(uname -s)" = "Darwin" ]; then
-  actual=$(shasum -a 256 "$tmp" | awk '{print $1}')
-else
-  actual=$(sha256sum "$tmp" | awk '{print $1}')
-fi
-if [ "$expected" != "$actual" ]; then
+install_from() {
+  base="$1"
+  tmp="$target.download"
   rm -f "$tmp" "$tmp.sha256"
-  echo "二进制校验失败"
-  exit 1
+  if ! curl -fL "$base/$asset" -o "$tmp" || ! curl -fL "$base/$asset.sha256" -o "$tmp.sha256"; then
+    rm -f "$tmp" "$tmp.sha256"
+    return 1
+  fi
+  expected=$(awk '{print $1}' "$tmp.sha256")
+  if [ "$(uname -s)" = "Darwin" ]; then
+    actual=$(shasum -a 256 "$tmp" | awk '{print $1}')
+  else
+    actual=$(sha256sum "$tmp" | awk '{print $1}')
+  fi
+  if [ "$expected" != "$actual" ]; then
+    rm -f "$tmp" "$tmp.sha256"
+    return 1
+  fi
+  chmod +x "$tmp" && mv -f "$tmp" "$target" && rm -f "$tmp.sha256"
+}
+if ! install_from "https://gitee.com/klbbxss/douyin-direct-link/releases/download/v1.0.0"; then
+  echo "Gitee 下载失败，尝试 GitHub 兜底"
+  if ! install_from "https://github.com/ckyja111/douyin-direct-link/releases/download/v1.0.0"; then
+    echo "两个下载源均失败"
+    exit 1
+  fi
 fi
-chmod +x "$tmp"
-mv -f "$tmp" "$target"
-rm -f "$tmp.sha256"
 "$target" status
 ```
 
@@ -75,19 +85,25 @@ Windows 在 PowerShell 中将下面命令作为一个整体执行：
 $ErrorActionPreference = 'Stop'
 $d = "$env:USERPROFILE\.douyin-direct-link\bin"
 $t = "$d\douyin-resolver.exe"
-$p = "$t.download"
-$u = 'https://github.com/ckyja111/douyin-direct-link/releases/download/v1.0.0/douyin-resolver-windows-x64.exe'
 New-Item -ItemType Directory -Force -Path $d | Out-Null
-Invoke-WebRequest -UseBasicParsing -Uri $u -OutFile $p
-Invoke-WebRequest -UseBasicParsing -Uri "$u.sha256" -OutFile "$p.sha256"
-$expected = (Get-Content "$p.sha256").Split(' ')[0].ToLower()
-$actual = (Get-FileHash $p -Algorithm SHA256).Hash.ToLower()
-if ($expected -ne $actual) {
-  Remove-Item $p,"$p.sha256" -Force
-  throw '二进制校验失败'
+function Install-Resolver([string]$Base) {
+  $p = "$t.download"
+  $u = "$Base/douyin-resolver-windows-x64.exe"
+  Remove-Item $p,"$p.sha256" -Force -ErrorAction SilentlyContinue
+  Invoke-WebRequest -UseBasicParsing -Uri $u -OutFile $p
+  Invoke-WebRequest -UseBasicParsing -Uri "$u.sha256" -OutFile "$p.sha256"
+  $expected = (Get-Content "$p.sha256").Split(' ')[0].ToLower()
+  $actual = (Get-FileHash $p -Algorithm SHA256).Hash.ToLower()
+  if ($expected -ne $actual) { throw '二进制校验失败' }
+  Move-Item $p $t -Force
+  Remove-Item "$p.sha256" -Force
 }
-Move-Item $p $t -Force
-Remove-Item "$p.sha256" -Force
+try {
+  Install-Resolver 'https://gitee.com/klbbxss/douyin-direct-link/releases/download/v1.0.0'
+} catch {
+  Write-Warning "Gitee 下载失败，尝试 GitHub 兜底：$($_.Exception.Message)"
+  Install-Resolver 'https://github.com/ckyja111/douyin-direct-link/releases/download/v1.0.0'
+}
 & $t status
 ```
 
