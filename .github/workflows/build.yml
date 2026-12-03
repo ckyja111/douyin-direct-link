@@ -1,0 +1,67 @@
+name: build-and-release
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            python: '3.12'
+            source: douyin-resolver.exe
+            asset: douyin-resolver-windows-x64.exe
+          - os: macos-latest
+            python: '3.12'
+            source: douyin-resolver
+            asset: douyin-resolver-darwin-arm64
+          - os: macos-15-intel
+            python: '3.12'
+            source: douyin-resolver
+            asset: douyin-resolver-darwin-x64
+          - os: ubuntu-latest
+            python: '3.12'
+            source: douyin-resolver
+            asset: douyin-resolver-linux-x64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -m pip install --upgrade pip pyinstaller requests
+      - run: python -m unittest douyin_resolver_test.py
+      - run: python -m PyInstaller --noconfirm --clean --onefile --noupx --name douyin-resolver douyin_resolver.py
+      - shell: bash
+        env:
+          SOURCE: ${{ matrix.source }}
+          ASSET: ${{ matrix.asset }}
+        run: |
+          mkdir -p release
+          cp "dist/$SOURCE" "release/$ASSET"
+          python -c "import hashlib, os, pathlib; p = pathlib.Path('release') / os.environ['ASSET']; (p.parent / (p.name + '.sha256')).write_text(hashlib.sha256(p.read_bytes()).hexdigest() + '  ' + p.name + '\n')"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.asset }}
+          path: release/*
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: release/*
